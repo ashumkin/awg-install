@@ -7,14 +7,28 @@
 # https://github.com/angristan/wireguard-install
 
 readonly SCRIPT_NAME="wireguard-install"
-readonly WG_DIR="${WG_DIR:-/etc/wireguard}"
-readonly PARAMS_FILE="${PARAMS_FILE:-${WG_DIR}/params}"
-readonly DEFAULT_SERVER_WG_NIC="wg0"
+readonly PROJECT=${PROJECT:-wireguard}
 readonly DEFAULT_SERVER_WG_IPV4="10.66.66.1"
 readonly DEFAULT_SERVER_WG_IPV6="fd42:42:42::1"
 readonly DEFAULT_CLIENT_DNS_1="1.1.1.1"
 readonly DEFAULT_CLIENT_DNS_2="1.0.0.1"
 readonly DEFAULT_DNS_PROVIDER="cloudflare"
+if test "${PROJECT}" == "amneziawg"
+then
+	readonly PROJECT_NAME=AmneziaWG
+	readonly DEFAULT_SERVER_WG_NIC="awg0"
+	readonly TOOL="awg"
+	readonly PREFIX="awg"
+	readonly WG_DIR="${WG_DIR:-/etc/amnezia/${PROJECT}}"
+else
+	readonly PROJECT_NAME=WireGuard
+	readonly DEFAULT_SERVER_WG_NIC="wg0"
+	readonly TOOL="wg"
+	readonly PREFIX="wg"
+	readonly WG_DIR="${WG_DIR:-/etc/${PROJECT}}"
+fi
+readonly PARAMS_FILE="${PARAMS_FILE:-${WG_DIR}/params}"
+
 DNS_PROVIDERS=(cloudflare quad9 quad9-unfiltered google opendns adguard custom)
 DNS_PROVIDER_LABELS=(
 	"Cloudflare (anycast: worldwide)"
@@ -27,13 +41,13 @@ DNS_PROVIDER_LABELS=(
 )
 readonly DEFAULT_ALLOWED_IPS_IPV4="0.0.0.0/0"
 readonly DEFAULT_ALLOWED_IPS_IPV6="::/0"
-readonly FIREWALLD_ZONE="wireguard-install"
+readonly FIREWALLD_ZONE="${PROJECT}-install"
 # Private, shared, loopback and link-local ranges. With internet routing,
 # clients can't reach them unless they are local networks. They include
 # home and cloud LANs, and cloud metadata services such as 169.254.169.254.
 PROTECTED_IPV4_NETWORKS=(10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16)
 PROTECTED_IPV6_NETWORKS=(::1/128 fc00::/7 fe80::/10)
-readonly FIREWALLD_POLICY="wireguard-egress"
+readonly FIREWALLD_POLICY="${PROJECT}-egress"
 readonly MAX_INTERFACE_NAME_LENGTH=15
 readonly MAX_CLIENT_NAME_LENGTH=64
 
@@ -41,7 +55,7 @@ readonly MAX_CLIENT_NAME_LENGTH=64
 # Set VERBOSE=1 to see command output, VERBOSE=0 (default) for quiet mode.
 # Set LOG_FILE to customize log location, or LOG_FILE="" to disable file logging.
 VERBOSE=${VERBOSE:-0}
-LOG_FILE=${LOG_FILE-wireguard-install.log}
+LOG_FILE=${LOG_FILE-${PROJECT}-install.log}
 OUTPUT_FORMAT=${OUTPUT_FORMAT:-table}
 
 if [[ -t 1 ]] || [[ ${FORCE_COLOR:-0} == "1" ]]; then
@@ -191,20 +205,20 @@ run_cmd_fatal() {
 
 show_help() {
 	cat <<-EOF
-		WireGuard installer and manager
+		${PROJECT_NAME} installer and manager
 
 		Usage: $SCRIPT_NAME <command> [options]
 
 		Commands:
-			install       Install and configure WireGuard
-			uninstall     Remove WireGuard and generated configuration
-			client        Manage WireGuard clients
+			install       Install and configure ${PROJECT_NAME}
+			uninstall     Remove ${PROJECT_NAME} and generated configuration
+			client        Manage ${PROJECT_NAME} clients
 			server        Show server status
 			interactive   Launch the interactive menu
 
 		Global Options:
 			--verbose     Show detailed command output
-			--log <path>  Log file path (default: wireguard-install.log)
+			--log <path>  Log file path (default: ${PROJECT}-install.log)
 			--no-log      Disable file logging
 			--no-color    Disable colored output
 			-h, --help    Show help
@@ -215,7 +229,7 @@ show_help() {
 
 show_install_help() {
 	cat <<-EOF
-		Install and configure WireGuard
+		Install and configure ${PROJECT_NAME}
 
 		Usage: $SCRIPT_NAME install [options]
 
@@ -223,14 +237,14 @@ show_install_help() {
 			-i, --interactive       Run the interactive install wizard
 			--endpoint <host>       Public IP or hostname for client configs
 			--public-interface <if> Public network interface (auto-detected)
-			--wg-interface <if>     WireGuard interface name (default: wg0)
-			--server-ipv4 <addr>    Server WireGuard IPv4 (default: 10.66.66.1)
-			--server-ipv6 <addr>    Server WireGuard IPv6 (default: fd42:42:42::1)
+			--wg-interface <if>     ${PROJECT_NAME} interface name (default: wg0)
+			--server-ipv4 <addr>    Server ${PROJECT_NAME} IPv4 (default: 10.66.66.1)
+			--server-ipv6 <addr>    Server ${PROJECT_NAME} IPv6 (default: fd42:42:42::1)
 			--client-ipv4           Enable IPv4 client addressing (default)
 			--no-client-ipv4        Disable IPv4 client addressing
 			--client-ipv6           Enable IPv6 client addressing (default)
 			--no-client-ipv6        Disable IPv6 client addressing
-			--port <num>            WireGuard UDP port
+			--port <num>            ${PROJECT_NAME} UDP port
 			--port-random           Use a random port (49152-65535)
 			--dns <provider>        Client DNS provider (default: cloudflare)
 			                        Providers: cloudflare, quad9, quad9-unfiltered,
@@ -245,7 +259,7 @@ show_install_help() {
 			                        side, such as 192.168.1.0/24. Repeat for more.
 			--allowed-ips <list>    AllowedIPs for generated clients
 			                        (default: from the options above)
-			--mtu <size>            WireGuard MTU (576-65535)
+			--mtu <size>            ${PROJECT_NAME} MTU (576-65535)
 			--client <name>         Initial client name (default: client)
 			--output <path>         Output path for the initial client config
 			--no-client             Skip initial client creation
@@ -264,19 +278,20 @@ show_install_help() {
 
 show_uninstall_help() {
 	cat <<-EOF
-		Remove WireGuard, its configuration, and the client files it wrote to
+		Remove ${PROJECT_NAME}, its configuration, and the client files it wrote to
 		/root and /home.
 
 		Usage: $SCRIPT_NAME uninstall [options]
 
 		Options:
-			-f, --force   Skip confirmation prompt
+			-f, --force                  Skip confirmation prompt
+			-D, --do-not-remove-packages Skip packages removal
 	EOF
 }
 
 show_client_help() {
 	cat <<-EOF
-		Manage WireGuard clients
+		Manage ${PROJECT_NAME} clients
 
 		Usage: $SCRIPT_NAME client <subcommand> [options]
 
@@ -291,13 +306,13 @@ show_client_help() {
 
 show_client_add_help() {
 	cat <<-EOF
-		Add a new WireGuard client
+		Add a new ${PROJECT_NAME} client
 
 		Usage: $SCRIPT_NAME client add <name> [options]
 
 		Options:
-			--ipv4 <addr>    Client WireGuard IPv4
-			--ipv6 <addr>    Client WireGuard IPv6
+			--ipv4 <addr>    Client ${PROJECT_NAME} IPv4
+			--ipv6 <addr>    Client ${PROJECT_NAME} IPv6
 			--output <path>  Output path for client config (default: ~/<name>.conf)
 
 		Examples:
@@ -309,7 +324,7 @@ show_client_add_help() {
 
 show_client_list_help() {
 	cat <<-EOF
-		List WireGuard clients with their VPN addresses and last handshake
+		List ${PROJECT_NAME} clients with their VPN addresses and last handshake
 
 		Usage: $SCRIPT_NAME client list [options]
 
@@ -324,7 +339,7 @@ show_client_list_help() {
 
 show_client_revoke_help() {
 	cat <<-EOF
-		Revoke a WireGuard client
+		Revoke a ${PROJECT_NAME} client
 
 		Usage: $SCRIPT_NAME client revoke <name> [options]
 
@@ -344,13 +359,14 @@ show_server_help() {
 		Usage: $SCRIPT_NAME server <subcommand> [options]
 
 		Subcommands:
-			status   Show WireGuard peer status
+			status   Show ${PROJECT_NAME} peer status
+			reconfig Regenerate server config
 	EOF
 }
 
 show_server_status_help() {
 	cat <<-EOF
-		Show WireGuard peer status: endpoint, last handshake and transfer per client
+		Show ${PROJECT_NAME} peer status: endpoint, last handshake and transfer per client
 
 		Usage: $SCRIPT_NAME server status [options]
 
@@ -389,13 +405,13 @@ isWireGuardInstalled() {
 
 requireWireGuard() {
 	if ! isWireGuardInstalled; then
-		log_fatal "WireGuard is not installed. Run '$SCRIPT_NAME install' first."
+		log_fatal "${PROJECT_NAME} is not installed. Run '$SCRIPT_NAME install' first."
 	fi
 }
 
 requireNoWireGuard() {
 	if isWireGuardInstalled; then
-		log_fatal "WireGuard is already installed. Use '$SCRIPT_NAME client' to manage clients or '$SCRIPT_NAME uninstall' to remove it."
+		log_fatal "${PROJECT_NAME} is already installed. Use '$SCRIPT_NAME client' to manage clients or '$SCRIPT_NAME uninstall' to remove it."
 	fi
 }
 
@@ -420,7 +436,7 @@ checkVirt() {
 		log_fatal "OpenVZ is not supported."
 	fi
 	if [[ $virt == "lxc" ]]; then
-		log_fatal "LXC is not supported yet. WireGuard can run in LXC only when the host has the kernel module and the container is configured for it."
+		log_fatal "LXC is not supported yet. ${PROJECT_NAME} can run in LXC only when the host has the kernel module and the container is configured for it."
 	fi
 }
 
@@ -520,7 +536,7 @@ checkArchPendingKernelUpgrade() {
 	local running_kernel
 	running_kernel=$(uname -r)
 	if [[ ! -d "/lib/modules/${running_kernel}" ]]; then
-		log_fatal "Kernel modules for the running kernel (${running_kernel}) were not found. Reboot before installing WireGuard."
+		log_fatal "Kernel modules for the running kernel (${running_kernel}) were not found. Reboot before installing ${PROJECT_NAME}."
 	fi
 
 	if ! command -v checkupdates &>/dev/null; then
@@ -544,7 +560,7 @@ checkArchPendingKernelUpgrade() {
 		while read -r line; do
 			log_info "  $line"
 		done <<<"$pending_kernels"
-		log_fatal "Upgrade and reboot before running this script so WireGuard can load against the running kernel."
+		log_fatal "Upgrade and reboot before running this script so ${PROJECT_NAME} can load against the running kernel."
 	fi
 
 	log_success "No pending kernel upgrades."
@@ -925,10 +941,10 @@ validate_configuration() {
 	fi
 
 	if [[ $CLIENT_IPV4 == "y" ]] && ! is_valid_ipv4 "$SERVER_WG_IPV4"; then
-		log_fatal "Invalid server WireGuard IPv4: $SERVER_WG_IPV4"
+		log_fatal "Invalid server ${PROJECT_NAME} IPv4: $SERVER_WG_IPV4"
 	fi
 	if [[ $CLIENT_IPV6 == "y" ]] && ! is_valid_ipv6 "$SERVER_WG_IPV6"; then
-		log_fatal "Invalid server WireGuard IPv6: $SERVER_WG_IPV6"
+		log_fatal "Invalid server ${PROJECT_NAME} IPv6: $SERVER_WG_IPV6"
 	fi
 	if [[ -z $SERVER_PUB_IP ]]; then
 		log_fatal "The public endpoint address is required."
@@ -1135,7 +1151,7 @@ prompt_yes_no() {
 }
 
 installQuestions() {
-	log_header "WireGuard Installer"
+	log_header "${PROJECT_NAME} Installer"
 	log_prompt "The git repository is available at: https://github.com/angristan/wireguard-install"
 	log_prompt "I need to ask you a few questions before starting the setup."
 	log_prompt "You can leave the default options and just press enter if you are okay with them."
@@ -1171,7 +1187,7 @@ installQuestions() {
 	done
 
 	while true; do
-		read_input -rp "WireGuard interface name: " -e -i "${SERVER_WG_NIC:-$DEFAULT_SERVER_WG_NIC}" SERVER_WG_NIC
+		read_input -rp "${PROJECT_NAME} interface name: " -e -i "${SERVER_WG_NIC:-$DEFAULT_SERVER_WG_NIC}" SERVER_WG_NIC
 		if is_valid_interface_name "$SERVER_WG_NIC"; then
 			break
 		fi
@@ -1207,7 +1223,7 @@ installQuestions() {
 
 	if [[ $CLIENT_IPV4 == "y" ]]; then
 		while true; do
-			read_input -rp "Server WireGuard IPv4: " -e -i "${SERVER_WG_IPV4:-$DEFAULT_SERVER_WG_IPV4}" SERVER_WG_IPV4
+			read_input -rp "Server ${PROJECT_NAME} IPv4: " -e -i "${SERVER_WG_IPV4:-$DEFAULT_SERVER_WG_IPV4}" SERVER_WG_IPV4
 			if is_valid_ipv4 "$SERVER_WG_IPV4"; then
 				break
 			fi
@@ -1218,7 +1234,7 @@ installQuestions() {
 
 	if [[ $CLIENT_IPV6 == "y" ]]; then
 		while true; do
-			read_input -rp "Server WireGuard IPv6: " -e -i "${SERVER_WG_IPV6:-$DEFAULT_SERVER_WG_IPV6}" SERVER_WG_IPV6
+			read_input -rp "Server ${PROJECT_NAME} IPv6: " -e -i "${SERVER_WG_IPV6:-$DEFAULT_SERVER_WG_IPV6}" SERVER_WG_IPV6
 			if is_valid_ipv6 "$SERVER_WG_IPV6"; then
 				break
 			fi
@@ -1232,7 +1248,7 @@ installQuestions() {
 	local port_default="${SERVER_PORT:-$random_port}"
 	[[ $port_default == "random" ]] && port_default="$random_port"
 	while true; do
-		read_input -rp "Server WireGuard port [1-65535]: " -e -i "$port_default" SERVER_PORT
+		read_input -rp "Server ${PROJECT_NAME} port [1-65535]: " -e -i "$port_default" SERVER_PORT
 		if is_valid_port "$SERVER_PORT"; then
 			break
 		fi
@@ -1310,7 +1326,7 @@ installQuestions() {
 	default_allowed_ips=$(policy_allowed_ips)
 	while true; do
 		log_menu ""
-		log_prompt "WireGuard uses AllowedIPs to determine what clients send through the VPN."
+		log_prompt "${PROJECT_NAME} uses AllowedIPs to determine what clients send through the VPN."
 		log_prompt "The default follows the answers above. The server firewall applies them either way."
 		read_input -rp "Allowed IPs list for generated clients: " -e -i "${ALLOWED_IPS:-$default_allowed_ips}" ALLOWED_IPS
 		if [[ -n $ALLOWED_IPS ]]; then
@@ -1319,7 +1335,7 @@ installQuestions() {
 	done
 
 	log_menu ""
-	log_prompt "Do you want to customize the WireGuard MTU?"
+	log_prompt "Do you want to customize the ${PROJECT_NAME} MTU?"
 	log_menu "   1) Default"
 	log_menu "   2) Custom"
 	local mtu_choice
@@ -1336,7 +1352,7 @@ installQuestions() {
 	fi
 
 	log_menu ""
-	log_prompt "Okay, that was all I needed. We are ready to set up your WireGuard server now."
+	log_prompt "Okay, that was all I needed. We are ready to set up your ${PROJECT_NAME} server now."
 	log_prompt "You will be able to generate a client at the end of the installation."
 	if [[ ${APPROVE_INSTALL:-n} =~ n ]]; then
 		read_input -n1 -r -p "Press any key to continue..."
@@ -1344,7 +1360,7 @@ installQuestions() {
 }
 
 writeParams() {
-	run_cmd_fatal "Creating WireGuard directory" mkdir -p "$WG_DIR"
+	run_cmd_fatal "Creating ${PROJECT_NAME} directory" mkdir -p "$WG_DIR"
 	chmod 700 "$WG_DIR"
 	{
 		for param in \
@@ -1356,6 +1372,12 @@ writeParams() {
 			SERVER_PORT \
 			SERVER_PRIV_KEY \
 			SERVER_PUB_KEY \
+			SERVER_S_RAND \
+			SERVER_JC \
+			SERVER_J_MIN \
+			SERVER_J_MAX \
+			SERVER_HP_KEY \
+			SERVER_CPA \
 			CLIENT_IPV4 \
 			CLIENT_IPV6 \
 			CLIENT_DNS_1 \
@@ -1371,6 +1393,63 @@ writeParams() {
 		done
 	} >"$PARAMS_FILE"
 	chmod 600 "$PARAMS_FILE"
+}
+
+writeServerConfig() {
+	SERVER_PRIV_KEY=$(${TOOL} genkey)
+	SERVER_PUB_KEY=$(echo "$SERVER_PRIV_KEY" | ${TOOL} pubkey)
+	SERVER_S_RAND=$(shuf -i 12-70 -n1)
+	SERVER_JC=$(shuf -i 5-20 -n1)
+	SERVER_J_MIN=$(shuf -i 10-50 -n1)
+	SERVER_J_MAX=$(shuf -i 10-50 -n1)
+	SERVER_HP_KEY=$(${TOOL} genkey)
+	SERVER_CPA=10-$(shuf -i 12-100 -n1)
+
+	writeParams
+	log_info "Generating server configuration..."
+	{
+		echo "[Interface]"
+		echo "Address = $(buildAddressList)"
+		echo "ListenPort = $SERVER_PORT"
+		echo "PrivateKey = $SERVER_PRIV_KEY"
+		[[ -n ${MTU:-} ]] && echo "MTU = $MTU"
+		echo "PostUp = ${WG_DIR}/add-${SERVER_WG_NIC}-rules.sh"
+		echo "PostDown = ${WG_DIR}/rm-${SERVER_WG_NIC}-rules.sh"
+	} >"${WG_DIR}/${SERVER_WG_NIC}.conf"
+	if test "${PROJECT}" == "amneziawg"
+	then
+		writeAmneziaConfig "${WG_DIR}/${SERVER_WG_NIC}.conf"
+	fi
+	chmod 600 "${WG_DIR}/${SERVER_WG_NIC}.conf"
+}
+
+writeAmneziaConfig() {
+	local FILE="$1"
+	{
+		cat <<EOF
+# AmneziaWG specific config
+Jc = ${SERVER_JC}
+Jmin = ${SERVER_J_MIN}
+Jmax = ${SERVER_J_MAX}
+S1 = ${SERVER_S_RAND}
+S2 = ${SERVER_S_RAND}
+S3 = ${SERVER_S_RAND}
+S4 = ${SERVER_S_RAND}
+H1 = 1
+H2 = 2
+H3 = 3
+H4 = 4
+HeaderProtectionKey = ${SERVER_HP_KEY}
+ContentPaddingAddition = ${SERVER_CPA}
+RekeyAfterTime = 100-120
+RekeyTimeout = 3-7
+RejectAfterTime = 150-180
+KeepaliveTimeout = 5-15
+MaxHandshakeAttempts = 15-20
+RandomTrailers = on
+DisableCookies = on
+EOF
+		} >> "$FILE"
 }
 
 getFirewallBackend() {
@@ -1445,7 +1524,7 @@ protected_networks_for_family() {
 
 # The iptables chain that applies the access policy to traffic from clients.
 iptablesPolicyChain() {
-	echo "wireguard-${SERVER_WG_NIC}"
+	echo "${PROJECT}-${SERVER_WG_NIC}"
 }
 
 # Prints the iptables commands of the access policy for one IP version.
@@ -1568,7 +1647,7 @@ createFirewallScripts() {
 
 	ipv4_network=$(get_ipv4_network "$SERVER_WG_IPV4")
 	ipv6_network=$(get_ipv6_network "$SERVER_WG_IPV6")
-	table_name="wireguard_${SERVER_WG_NIC}"
+	table_name="${PROJECT}_${SERVER_WG_NIC}"
 	nat_table_name="${table_name}_nat"
 
 	FIREWALL_BACKEND=$(getFirewallBackend) || log_fatal "Unable to determine firewall backend."
@@ -1580,7 +1659,7 @@ createFirewallScripts() {
 		# survive "firewall-cmd --reload". configureFirewalld adds them.
 		local script
 		for script in "$add_rules" "$rm_rules"; do
-			printf '%s\n' '#!/bin/sh' "# firewalld keeps the WireGuard rules in its permanent configuration (zone ${FIREWALLD_ZONE})." >"$script"
+			printf '%s\n' '#!/bin/sh' "# firewalld keeps the ${PROJECT_NAME} rules in its permanent configuration (zone ${FIREWALLD_ZONE})." >"$script"
 		done
 		;;
 	nftables)
@@ -1783,21 +1862,21 @@ installCurlCommand() {
 # Ubuntu 26.04 and Debian testing ship an AppArmor profile for wg-quick that only
 # lets PostUp and PostDown run a few commands, such as ip and iptables. Allow
 # the firewall rule scripts this installer writes.
-readonly APPARMOR_WG_QUICK_LOCAL=/etc/apparmor.d/local/wg-quick
+readonly APPARMOR_WG_QUICK_LOCAL=/etc/apparmor.d/local/${PREFIX}-quick
 readonly APPARMOR_WG_QUICK_RULE="${WG_DIR}/*-rules.sh Ux,"
 
 reloadWgQuickAppArmorProfile() {
 	if isContainer || ! command -v apparmor_parser &>/dev/null || [[ ! -d /sys/kernel/security/apparmor ]]; then
 		return 0
 	fi
-	run_cmd "Reloading the wg-quick AppArmor profile" apparmor_parser -r /etc/apparmor.d/wg-quick
+	run_cmd "Reloading the ${PREFIX}-quick AppArmor profile" apparmor_parser -r /etc/apparmor.d/${PREFIX}-quick
 }
 
 configureWgQuickAppArmor() {
-	if [[ ! -f /etc/apparmor.d/wg-quick ]]; then
+	if [[ ! -f /etc/apparmor.d/${PREFIX}-quick ]]; then
 		return 0
 	fi
-	log_info "Allowing wg-quick to run the firewall rule scripts in AppArmor..."
+	log_info "Allowing ${PREFIX}-quick to run the firewall rule scripts in AppArmor..."
 	run_cmd_fatal "Creating AppArmor local directory" mkdir -p /etc/apparmor.d/local
 	if ! grep -Fqx "$APPARMOR_WG_QUICK_RULE" "$APPARMOR_WG_QUICK_LOCAL" 2>/dev/null; then
 		echo "$APPARMOR_WG_QUICK_RULE" >>"$APPARMOR_WG_QUICK_LOCAL"
@@ -1816,7 +1895,7 @@ removeWgQuickAppArmor() {
 	else
 		run_cmd "Removing AppArmor override" rm -f "$APPARMOR_WG_QUICK_LOCAL"
 	fi
-	if [[ -f /etc/apparmor.d/wg-quick ]]; then
+	if [[ -f /etc/apparmor.d/${PREFIX}-quick ]]; then
 		reloadWgQuickAppArmorProfile
 	fi
 }
@@ -1838,7 +1917,7 @@ ipv6RouterAdvertisementSysctl() {
 }
 
 installWireGuardPackages() {
-	log_header "Installing WireGuard"
+	log_header "Installing ${PROJECT_NAME}"
 
 	# The iptables package of Fedora, EPEL, Amazon Linux and Tumbleweed uses the
 	# legacy backend, whose kernel modules newer kernels no longer ship.
@@ -1849,32 +1928,41 @@ installWireGuardPackages() {
 	fi
 
 	if [[ $OS == "ubuntu" || $OS == "debian" ]]; then
-		run_cmd_fatal "Updating package lists" apt-get update
-		run_cmd_fatal "Installing WireGuard" apt-get install -y wireguard iproute2 iptables procps qrencode curl ca-certificates
+		local packages=(wireguard iproute2 iptables procps qrencode curl ca-certificates)
+		local missing=()
+		for pkg in "${packages[@]}"; do
+			dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null \
+				| grep -qx 'install ok installed' || missing+=("$pkg")
+		done
+		if ((${#missing[@]}))
+		then
+			run_cmd_fatal "Updating package lists" apt-get update
+			run_cmd_fatal "Installing ${PROJECT_NAME}" apt-get install -y "${missing[@]}"
+		fi
 	elif [[ $OS == "fedora" ]]; then
-		run_cmd_fatal "Installing WireGuard" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng qrencode ca-certificates
+		run_cmd_fatal "Installing ${PROJECT_NAME}" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng qrencode ca-certificates
 	elif [[ $OS == "centos" ]]; then
 		if command -v dnf &>/dev/null; then
 			if [[ ${VERSION_ID%%.*} -eq 8 ]]; then
 				run_cmd_fatal "Installing repositories" dnf install -y epel-release elrepo-release
 				if isContainer; then
-					log_info "Running in a container, skipping WireGuard kernel module package."
+					log_info "Running in a container, skipping ${PROJECT_NAME} kernel module package."
 				else
-					run_cmd_fatal "Installing WireGuard kernel module" dnf install -y kmod-wireguard
+					run_cmd_fatal "Installing ${PROJECT_NAME} kernel module" dnf install -y kmod-wireguard
 				fi
 			else
 				run_cmd "Installing EPEL repository" dnf install -y epel-release
 			fi
-			run_cmd_fatal "Installing WireGuard" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng ca-certificates
+			run_cmd_fatal "Installing ${PROJECT_NAME}" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng ca-certificates
 			run_cmd_optional "Installing qrencode" dnf install -y qrencode
 		else
 			run_cmd_fatal "Installing repositories" yum install -y epel-release elrepo-release
 			if isContainer; then
-				log_info "Running in a container, skipping WireGuard kernel module package."
+				log_info "Running in a container, skipping ${PROJECT_NAME} kernel module package."
 			else
-				run_cmd_fatal "Installing WireGuard kernel module" yum install -y kmod-wireguard
+				run_cmd_fatal "Installing ${PROJECT_NAME} kernel module" yum install -y kmod-wireguard
 			fi
-			run_cmd_fatal "Installing WireGuard" yum install -y wireguard-tools iproute iptables procps-ng ca-certificates
+			run_cmd_fatal "Installing ${PROJECT_NAME}" yum install -y wireguard-tools iproute iptables procps-ng ca-certificates
 			run_cmd_optional "Installing qrencode" yum install -y qrencode
 		fi
 	elif [[ $OS == "oracle" ]]; then
@@ -1884,27 +1972,27 @@ installWireGuardPackages() {
 			run_cmd "Enabling UEK repo" dnf config-manager --enable -y ol8_developer_UEKR6
 			run_cmd "Restricting UEK packages" dnf config-manager --save -y --setopt=ol8_developer_UEKR6.includepkgs='wireguard-tools*'
 		fi
-		run_cmd_fatal "Installing WireGuard" dnf install -y wireguard-tools iproute procps-ng "$iptables_pkg" ca-certificates
+		run_cmd_fatal "Installing ${PROJECT_NAME}" dnf install -y wireguard-tools iproute procps-ng "$iptables_pkg" ca-certificates
 		run_cmd_optional "Installing qrencode" dnf install -y qrencode
 	elif [[ $OS == "amzn2023" ]]; then
-		run_cmd_fatal "Installing WireGuard" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng qrencode ca-certificates
+		run_cmd_fatal "Installing ${PROJECT_NAME}" dnf install -y wireguard-tools iproute "$iptables_pkg" procps-ng qrencode ca-certificates
 	elif [[ $OS == "opensuse" ]]; then
-		run_cmd_fatal "Installing WireGuard" zypper install -y wireguard-tools iproute2 iptables procps qrencode curl ca-certificates gawk
+		run_cmd_fatal "Installing ${PROJECT_NAME}" zypper install -y wireguard-tools iproute2 iptables procps qrencode curl ca-certificates gawk
 		# Leap already uses the nftables backend and has no such package
 		run_cmd_optional "Using the nftables backend for iptables" zypper install -y iptables-backend-nft
 	elif [[ $OS == "arch" ]]; then
-		if ! run_cmd "Installing WireGuard" pacman --needed --noconfirm -S wireguard-tools iproute2 iptables procps-ng qrencode; then
+		if ! run_cmd "Installing ${PROJECT_NAME}" pacman --needed --noconfirm -S wireguard-tools iproute2 iptables procps-ng qrencode; then
 			log_fatal "Arch package installation failed. Update the system manually with 'pacman -Syu', reboot if the kernel changes, then run this script again."
 		fi
 	elif [[ $OS == "alpine" ]]; then
 		run_cmd_fatal "Updating package lists" apk update
-		run_cmd_fatal "Installing WireGuard" apk add wireguard-tools iproute2 iptables procps libqrencode-tools curl ca-certificates
+		run_cmd_fatal "Installing ${PROJECT_NAME}" apk add wireguard-tools iproute2 iptables procps libqrencode-tools curl ca-certificates
 	fi
 
 	installCurlCommand
 
-	if ! command -v wg &>/dev/null; then
-		log_fatal "WireGuard installation failed. The 'wg' command was not found."
+	if ! command -v ${TOOL} &>/dev/null; then
+		log_fatal "${PROJECT_NAME} installation failed. The '${TOOL}' command was not found."
 	fi
 }
 
@@ -1929,29 +2017,15 @@ installWireGuard() {
 	checkArchPendingKernelUpgrade
 	installWireGuardPackages
 
-	run_cmd_fatal "Creating WireGuard directory" mkdir -p "$WG_DIR"
+	run_cmd_fatal "Creating ${PROJECT_NAME} directory" mkdir -p "$WG_DIR"
 	chmod 700 "$WG_DIR"
-
-	SERVER_PRIV_KEY=$(wg genkey)
-	SERVER_PUB_KEY=$(echo "$SERVER_PRIV_KEY" | wg pubkey)
 
 	createFirewallScripts
 	if [[ $FIREWALL_BACKEND == "firewalld" ]]; then
 		configureFirewalld
 	fi
-	writeParams
 
-	log_info "Generating server configuration..."
-	{
-		echo "[Interface]"
-		echo "Address = $(buildAddressList)"
-		echo "ListenPort = $SERVER_PORT"
-		echo "PrivateKey = $SERVER_PRIV_KEY"
-		[[ -n ${MTU:-} ]] && echo "MTU = $MTU"
-		echo "PostUp = ${WG_DIR}/add-${SERVER_WG_NIC}-rules.sh"
-		echo "PostDown = ${WG_DIR}/rm-${SERVER_WG_NIC}-rules.sh"
-	} >"${WG_DIR}/${SERVER_WG_NIC}.conf"
-	chmod 600 "${WG_DIR}/${SERVER_WG_NIC}.conf"
+	writeServerConfig
 	configureWgQuickAppArmor
 
 	log_info "Enabling IP forwarding..."
@@ -1973,7 +2047,7 @@ installWireGuard() {
 				echo "$ra_sysctl"
 			fi
 		fi
-	} >/etc/sysctl.d/99-wireguard.conf
+	} >/etc/sysctl.d/99-${PROJECT}.conf
 
 	if [[ $OS == "fedora" ]]; then
 		chmod -v 700 "$WG_DIR" >/dev/null
@@ -1982,22 +2056,22 @@ installWireGuard() {
 	fi
 
 	if [[ $OS == "alpine" ]]; then
-		run_cmd "Applying sysctl rules" sysctl -p /etc/sysctl.d/99-wireguard.conf
+		run_cmd "Applying sysctl rules" sysctl -p /etc/sysctl.d/99-${PROJECT}.conf
 		if command -v rc-update &>/dev/null && command -v rc-service &>/dev/null && [[ -d /etc/init.d ]]; then
 			run_cmd "Enabling sysctl service" rc-update add sysctl
-			run_cmd "Creating WireGuard OpenRC service" ln -sf /etc/init.d/wg-quick "/etc/init.d/wg-quick.${SERVER_WG_NIC}"
-			run_cmd "Starting WireGuard service" rc-service "wg-quick.${SERVER_WG_NIC}" start
-			run_cmd "Enabling WireGuard service" rc-update add "wg-quick.${SERVER_WG_NIC}"
+			run_cmd "Creating ${PROJECT_NAME} OpenRC service" ln -sf /etc/init.d/${PREFIX}-quick "/etc/init.d/${PREFIX}-quick.${SERVER_WG_NIC}"
+			run_cmd "Starting ${PROJECT_NAME} service" rc-service "${PREFIX}-quick.${SERVER_WG_NIC}" start
+			run_cmd "Enabling ${PROJECT_NAME} service" rc-update add "${PREFIX}-quick.${SERVER_WG_NIC}"
 		else
-			log_warn "OpenRC is not available. Start WireGuard manually with: wg-quick up ${SERVER_WG_NIC}"
+			log_warn "OpenRC is not available. Start ${PROJECT_NAME} manually with: ${PREFIX}-quick up ${SERVER_WG_NIC}"
 		fi
 	else
 		run_cmd "Applying sysctl rules" sysctl --system
 		if command -v systemctl &>/dev/null && [[ -d /run/systemd/system ]]; then
-			run_cmd "Starting WireGuard service" systemctl start "wg-quick@${SERVER_WG_NIC}"
-			run_cmd "Enabling WireGuard service" systemctl enable "wg-quick@${SERVER_WG_NIC}"
+			run_cmd "Starting ${PROJECT_NAME} service" systemctl start "${PREFIX}-quick@${SERVER_WG_NIC}"
+			run_cmd "Enabling ${PROJECT_NAME} service" systemctl enable "${PREFIX}-quick@${SERVER_WG_NIC}"
 		else
-			log_warn "systemctl is not available. Start WireGuard manually with: wg-quick up ${SERVER_WG_NIC}"
+			log_warn "systemctl is not available. Start ${PROJECT_NAME} manually with: ${PREFIX}-quick up ${SERVER_WG_NIC}"
 		fi
 	fi
 
@@ -2009,19 +2083,19 @@ installWireGuard() {
 	fi
 
 	if isWireGuardRunning; then
-		log_success "WireGuard is running."
+		log_success "${PROJECT_NAME} is running."
 		if [[ $OS == "alpine" ]]; then
-			log_success "You can check the status with: rc-service wg-quick.${SERVER_WG_NIC} status"
+			log_success "You can check the status with: rc-service ${PREFIX}-quick.${SERVER_WG_NIC} status"
 		else
-			log_success "You can check the status with: systemctl status wg-quick@${SERVER_WG_NIC}"
+			log_success "You can check the status with: systemctl status ${PREFIX}-quick@${SERVER_WG_NIC}"
 		fi
 		log_warn "If you do not have internet connectivity from your client, try rebooting the server."
 	else
-		log_warn "WireGuard does not seem to be running."
+		log_warn "${PROJECT_NAME} does not seem to be running."
 		if [[ $OS == "alpine" ]]; then
-			log_warn "Check with: rc-service wg-quick.${SERVER_WG_NIC} status"
+			log_warn "Check with: rc-service ${PREFIX}-quick.${SERVER_WG_NIC} status"
 		else
-			log_warn "Check with: systemctl status wg-quick@${SERVER_WG_NIC}"
+			log_warn "Check with: systemctl status ${PREFIX}-quick@${SERVER_WG_NIC}"
 		fi
 		log_warn "If you see 'Cannot find device ${SERVER_WG_NIC}', reboot the server."
 	fi
@@ -2029,9 +2103,9 @@ installWireGuard() {
 
 isWireGuardRunning() {
 	if [[ $OS == "alpine" ]]; then
-		rc-service --quiet "wg-quick.${SERVER_WG_NIC}" status >/dev/null 2>&1
+		rc-service --quiet "${PREFIX}-quick.${SERVER_WG_NIC}" status >/dev/null 2>&1
 	else
-		systemctl is-active --quiet "wg-quick@${SERVER_WG_NIC}" >/dev/null 2>&1
+		systemctl is-active --quiet "${PREFIX}-quick@${SERVER_WG_NIC}" >/dev/null 2>&1
 	fi
 }
 
@@ -2175,14 +2249,14 @@ newClient() {
 			CLIENT_WG_IPV4="${SERVER_WG_IPV4%.*}.${client_index}"
 		fi
 		if ! is_valid_ipv4 "$CLIENT_WG_IPV4"; then
-			log_fatal "Invalid client WireGuard IPv4: $CLIENT_WG_IPV4"
+			log_fatal "Invalid client ${PROJECT_NAME} IPv4: $CLIENT_WG_IPV4"
 		fi
 		while ipExists "$CLIENT_WG_IPV4" 32; do
 			if [[ ${NON_INTERACTIVE_INSTALL:-n} == "y" ]]; then
 				log_fatal "Client IPv4 $CLIENT_WG_IPV4 already exists."
 			fi
 			log_warn "A client with the specified IPv4 already exists. Please choose another IPv4."
-			read_input -rp "Client WireGuard IPv4: " -e -i "${SERVER_WG_IPV4%.*}.${client_index}" CLIENT_WG_IPV4
+			read_input -rp "Client ${PROJECT_NAME} IPv4: " -e -i "${SERVER_WG_IPV4%.*}.${client_index}" CLIENT_WG_IPV4
 		done
 	fi
 
@@ -2191,20 +2265,20 @@ newClient() {
 			CLIENT_WG_IPV6="$(get_ipv6_network "$SERVER_WG_IPV6")${client_index}"
 		fi
 		if ! is_valid_ipv6 "$CLIENT_WG_IPV6"; then
-			log_fatal "Invalid client WireGuard IPv6: $CLIENT_WG_IPV6"
+			log_fatal "Invalid client ${PROJECT_NAME} IPv6: $CLIENT_WG_IPV6"
 		fi
 		while ipExists "$CLIENT_WG_IPV6" 128; do
 			if [[ ${NON_INTERACTIVE_INSTALL:-n} == "y" ]]; then
 				log_fatal "Client IPv6 $CLIENT_WG_IPV6 already exists."
 			fi
 			log_warn "A client with the specified IPv6 already exists. Please choose another IPv6."
-			read_input -rp "Client WireGuard IPv6: " -e -i "$(get_ipv6_network "$SERVER_WG_IPV6")${client_index}" CLIENT_WG_IPV6
+			read_input -rp "Client ${PROJECT_NAME} IPv6: " -e -i "$(get_ipv6_network "$SERVER_WG_IPV6")${client_index}" CLIENT_WG_IPV6
 		done
 	fi
 
-	CLIENT_PRIV_KEY=$(wg genkey)
-	CLIENT_PUB_KEY=$(echo "$CLIENT_PRIV_KEY" | wg pubkey)
-	CLIENT_PRE_SHARED_KEY=$(wg genpsk)
+	CLIENT_PRIV_KEY=$(${TOOL} genkey)
+	CLIENT_PUB_KEY=$(echo "$CLIENT_PRIV_KEY" | ${TOOL} pubkey)
+	CLIENT_PRE_SHARED_KEY=$(${TOOL} genpsk)
 	ENDPOINT=$(normalizeEndpoint)
 
 	local client_config_path parent_dir client_owner
@@ -2231,13 +2305,19 @@ newClient() {
 			echo "# See https://github.com/nitred/nr-wg-mtu-finder to find your optimal MTU"
 			echo "# MTU = 1420"
 		fi
+	} >"$client_config_path"
+	if test "${PROJECT}" == "amneziawg"
+	then
+		writeAmneziaConfig "$client_config_path"
+	fi
+	{
 		echo ""
 		echo "[Peer]"
 		echo "PublicKey = $SERVER_PUB_KEY"
 		echo "PresharedKey = $CLIENT_PRE_SHARED_KEY"
 		echo "Endpoint = $ENDPOINT"
 		echo "AllowedIPs = $ALLOWED_IPS"
-	} >"$client_config_path"
+	} >>"$client_config_path"
 
 	client_owner=$(getClientOwner "$CLIENT_NAME")
 	setClientConfigPermissions "$client_config_path" "$client_owner"
@@ -2251,10 +2331,10 @@ newClient() {
 		echo "AllowedIPs = $(buildClientAddressList)"
 	} >>"${WG_DIR}/${SERVER_WG_NIC}.conf"
 
-	if wg show "$SERVER_WG_NIC" &>/dev/null; then
-		run_cmd "Applying WireGuard configuration" wg syncconf "$SERVER_WG_NIC" <(wg-quick strip "$SERVER_WG_NIC")
+	if ${TOOL} show "$SERVER_WG_NIC" &>/dev/null; then
+		run_cmd "Applying ${PROJECT_NAME} configuration" ${TOOL} syncconf "$SERVER_WG_NIC" <(${TOOL}-quick strip "$SERVER_WG_NIC")
 	else
-		log_warn "WireGuard interface $SERVER_WG_NIC is not active; the new peer will apply when the interface starts."
+		log_warn "${PROJECT_NAME} interface $SERVER_WG_NIC is not active; the new peer will apply when the interface starts."
 	fi
 
 	if command -v qrencode &>/dev/null && [[ $OUTPUT_FORMAT != "json" && -t 1 ]]; then
@@ -2322,8 +2402,8 @@ listClients() {
 
 	# The last handshake is only known while the interface is up.
 	local handshakes=""
-	if wg show "$SERVER_WG_NIC" &>/dev/null; then
-		handshakes=$(wg show "$SERVER_WG_NIC" latest-handshakes)
+	if ${TOOL} show "$SERVER_WG_NIC" &>/dev/null; then
+		handshakes=$(${TOOL} show "$SERVER_WG_NIC" latest-handshakes)
 	fi
 
 	if [[ $format == "json" ]]; then
@@ -2339,7 +2419,7 @@ listClients() {
 		done
 		echo ']}'
 	else
-		log_header "WireGuard Clients"
+		log_header "${PROJECT_NAME} Clients"
 		printf "   %-5s %-16s %-36s %s\n" "No." "Name" "VPN addresses" "Last handshake"
 		printf "   %-5s %-16s %-36s %s\n" "---" "----" "-------------" "--------------"
 		local i=1 epoch handshake
@@ -2448,8 +2528,8 @@ revokeClient() {
 	sed -i "/^### Client ${CLIENT_NAME}\$/,/^$/d" "${WG_DIR}/${SERVER_WG_NIC}.conf"
 	removeClientConfigFiles "$CLIENT_NAME" "$psk"
 
-	if wg show "$SERVER_WG_NIC" &>/dev/null; then
-		run_cmd "Applying WireGuard configuration" wg syncconf "$SERVER_WG_NIC" <(wg-quick strip "$SERVER_WG_NIC")
+	if ${TOOL} show "$SERVER_WG_NIC" &>/dev/null; then
+		run_cmd "Applying ${PROJECT_NAME} configuration" ${TOOL} syncconf "$SERVER_WG_NIC" <(${TOOL}-quick strip "$SERVER_WG_NIC")
 	fi
 
 	log_success "Client $CLIENT_NAME revoked."
@@ -2493,14 +2573,14 @@ formatHandshake() {
 listConnectedClients() {
 	local format="${OUTPUT_FORMAT:-table}"
 
-	if ! command -v wg &>/dev/null; then
-		log_fatal "The 'wg' command was not found."
+	if ! command -v ${TOOL} &>/dev/null; then
+		log_fatal "The '${TOOL}' command was not found."
 	fi
-	if ! wg show "$SERVER_WG_NIC" &>/dev/null; then
+	if ! ${TOOL} show "$SERVER_WG_NIC" &>/dev/null; then
 		if [[ $format == "json" ]]; then
-			echo '{"error":"WireGuard interface is not active","peers":[]}'
+			echo '{"error":"${PROJECT_NAME} interface is not active","peers":[]}'
 		else
-			log_warn "WireGuard interface $SERVER_WG_NIC is not active."
+			log_warn "${PROJECT_NAME} interface $SERVER_WG_NIC is not active."
 		fi
 		return 0
 	fi
@@ -2511,12 +2591,12 @@ listConnectedClients() {
 	client_names=$(getClientPeers | awk -F '\t' '{ print $2 "\t" $1 }')
 
 	local dump
-	dump=$(wg show "$SERVER_WG_NIC" dump)
+	dump=$(${TOOL} show "$SERVER_WG_NIC" dump)
 	if [[ $(echo "$dump" | wc -l) -le 1 ]]; then
 		if [[ $format == "json" ]]; then
 			echo '{"peers":[]}'
 		else
-			log_header "WireGuard Peers"
+			log_header "${PROJECT_NAME} Peers"
 			log_info "No peers are configured."
 		fi
 		return 0
@@ -2534,7 +2614,7 @@ listConnectedClients() {
 		done
 		echo ']}'
 	else
-		log_header "WireGuard Peers"
+		log_header "${PROJECT_NAME} Peers"
 		printf "   %-16s %-22s %-36s %-12s %s\n" "Name" "Endpoint" "VPN addresses" "Handshake" "Transfer"
 		printf "   %-16s %-22s %-36s %-12s %s\n" "----" "--------" "-------------" "---------" "--------"
 		tail -n +2 <<<"$dump" | while IFS=$'\t' read -r public_key preshared_key endpoint allowed_ips latest_handshake rx tx persistent_keepalive; do
@@ -2551,11 +2631,11 @@ listConnectedClients() {
 }
 
 uninstallWg() {
-	log_header "Remove WireGuard"
+	log_header "Remove ${PROJECT_NAME}"
 	if [[ -z ${REMOVE:-} ]]; then
-		log_warn "This will uninstall WireGuard and remove all configuration files, including client files in home directories."
+		log_warn "This will uninstall ${PROJECT_NAME} and remove all configuration files, including client files in home directories."
 		log_warn "Back up $WG_DIR first if you want to keep your configuration."
-		read_input -rp "Do you really want to remove WireGuard? [y/n]: " -e -i n REMOVE
+		read_input -rp "Do you really want to remove ${PROJECT_NAME}? [y/n]: " -e -i n REMOVE
 	fi
 
 	if [[ $REMOVE != "y" ]]; then
@@ -2565,14 +2645,17 @@ uninstallWg() {
 
 	checkOS
 
+	if [[ "$REMOVE_PACKAGES" != "y" ]]; then
+		log_info "Skipping packages removal as told to."
+	else
 	if [[ $OS == "alpine" ]]; then
-		run_cmd "Stopping WireGuard service" rc-service "wg-quick.${SERVER_WG_NIC}" stop
-		run_cmd "Disabling WireGuard service" rc-update del "wg-quick.${SERVER_WG_NIC}"
-		run_cmd "Removing WireGuard service link" unlink "/etc/init.d/wg-quick.${SERVER_WG_NIC}"
+		run_cmd "Stopping ${PROJECT_NAME} service" rc-service "${PREFIX}-quick.${SERVER_WG_NIC}" stop
+		run_cmd "Disabling ${PROJECT_NAME} service" rc-update del "${PREFIX}-quick.${SERVER_WG_NIC}"
+		run_cmd "Removing ${PROJECT_NAME} service link" unlink "/etc/init.d/${PREFIX}-quick.${SERVER_WG_NIC}"
 		run_cmd "Disabling sysctl service" rc-update del sysctl
 	else
-		run_cmd "Stopping WireGuard service" systemctl stop "wg-quick@${SERVER_WG_NIC}"
-		run_cmd "Disabling WireGuard service" systemctl disable "wg-quick@${SERVER_WG_NIC}"
+		run_cmd "Stopping ${PROJECT_NAME} service" systemctl stop "${PREFIX}-quick@${SERVER_WG_NIC}"
+		run_cmd "Disabling ${PROJECT_NAME} service" systemctl disable "${PREFIX}-quick@${SERVER_WG_NIC}"
 	fi
 
 	if [[ -x ${WG_DIR}/rm-${SERVER_WG_NIC}-rules.sh ]]; then
@@ -2584,27 +2667,28 @@ uninstallWg() {
 	fi
 
 	if [[ $OS == "ubuntu" || $OS == "debian" ]]; then
-		run_cmd "Removing WireGuard" apt-get remove -y wireguard wireguard-tools qrencode
+		run_cmd "Removing ${PROJECT_NAME}" apt-get remove -y wireguard wireguard-tools qrencode
 	elif [[ $OS == "fedora" ]]; then
-		run_cmd "Removing WireGuard" dnf remove -y --noautoremove wireguard-tools qrencode
+		run_cmd "Removing ${PROJECT_NAME}" dnf remove -y --noautoremove wireguard-tools qrencode
 	elif [[ $OS == "centos" ]]; then
 		if command -v dnf &>/dev/null; then
-			run_cmd "Removing WireGuard" dnf remove -y --noautoremove wireguard-tools qrencode
+			run_cmd "Removing ${PROJECT_NAME}" dnf remove -y --noautoremove wireguard-tools qrencode
 			if [[ ${VERSION_ID%%.*} -eq 8 ]]; then
-				run_cmd "Removing WireGuard kernel module" dnf remove -y --noautoremove kmod-wireguard
+				run_cmd "Removing ${PROJECT_NAME} kernel module" dnf remove -y --noautoremove kmod-wireguard
 			fi
 		else
-			run_cmd "Removing WireGuard" yum remove -y --noautoremove wireguard-tools qrencode
-			run_cmd "Removing WireGuard kernel module" yum remove -y --noautoremove kmod-wireguard
+			run_cmd "Removing ${PROJECT_NAME}" yum remove -y --noautoremove wireguard-tools qrencode
+			run_cmd "Removing ${PROJECT_NAME} kernel module" yum remove -y --noautoremove kmod-wireguard
 		fi
 	elif [[ $OS == "oracle" || $OS == "amzn2023" ]]; then
-		run_cmd "Removing WireGuard" dnf remove -y --noautoremove wireguard-tools qrencode
+		run_cmd "Removing ${PROJECT_NAME}" dnf remove -y --noautoremove wireguard-tools qrencode
 	elif [[ $OS == "opensuse" ]]; then
-		run_cmd "Removing WireGuard" zypper remove -y wireguard-tools qrencode
+		run_cmd "Removing ${PROJECT_NAME}" zypper remove -y wireguard-tools qrencode
 	elif [[ $OS == "arch" ]]; then
-		run_cmd "Removing WireGuard" pacman -Rs --noconfirm wireguard-tools qrencode
+		run_cmd "Removing ${PROJECT_NAME}" pacman -Rs --noconfirm wireguard-tools qrencode
 	elif [[ $OS == "alpine" ]]; then
-		run_cmd "Removing WireGuard" apk del wireguard-tools libqrencode-tools
+		run_cmd "Removing ${PROJECT_NAME}" apk del wireguard-tools libqrencode-tools
+	fi
 	fi
 
 	local client
@@ -2612,29 +2696,29 @@ uninstallWg() {
 		[[ -n $client ]] && removeClientConfigFiles "$client" "$(getClientPresharedKey "$client")"
 	done < <(getClientNames)
 
-	run_cmd "Removing WireGuard configuration" rm -rf "$WG_DIR"
+	run_cmd "Removing ${PROJECT_NAME} configuration" rm -rf "$WG_DIR"
 	removeWgQuickAppArmor
-	run_cmd "Removing sysctl configuration" rm -f /etc/sysctl.d/99-wireguard.conf /etc/sysctl.d/wg.conf
+	run_cmd "Removing sysctl configuration" rm -f /etc/sysctl.d/99-${PROJECT}.conf /etc/sysctl.d/${PREFIX}.conf
 
 	if [[ $OS != "alpine" ]]; then
 		run_cmd "Reloading sysctl" sysctl --system
 	fi
 
-	log_success "WireGuard uninstalled successfully."
+	log_success "${PROJECT_NAME} uninstalled successfully."
 }
 
 manageMenu() {
 	local menu_option
 
-	log_header "WireGuard Management"
+	log_header "${PROJECT_NAME} Management"
 	log_prompt "The git repository is available at: https://github.com/angristan/wireguard-install"
-	log_success "WireGuard is already installed."
+	log_success "${PROJECT_NAME} is already installed."
 	log_menu ""
 	log_prompt "What do you want to do?"
 	log_menu "   1) Add a new client"
 	log_menu "   2) List all clients"
 	log_menu "   3) Revoke existing client"
-	log_menu "   4) Uninstall WireGuard"
+	log_menu "   4) Uninstall ${PROJECT_NAME}"
 	log_menu "   5) Show peer status"
 	log_menu "   6) Exit"
 	until [[ ${MENU_OPTION:-$menu_option} =~ ^[1-6]$ ]]; do
@@ -2815,10 +2899,15 @@ cmd_install() {
 
 cmd_uninstall() {
 	local force=false
+	local remove_packages=true
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 		-f | --force)
 			force=true
+			shift
+			;;
+		-D | --do-not-remove-packages)
+			remove_packages=false
 			shift
 			;;
 		-h | --help)
@@ -2833,6 +2922,7 @@ cmd_uninstall() {
 
 	loadParams
 	[[ $force == true ]] && REMOVE=y
+	[[ $remove_packages == true ]] && REMOVE_PACKAGES=y
 	uninstallWg
 }
 
@@ -2997,6 +3087,10 @@ cmd_server_status() {
 	listConnectedClients
 }
 
+cmd_server_reconfig() {
+	writeServerConfig
+}
+
 cmd_server() {
 	local subcmd="${1:-}"
 	shift || true
@@ -3009,6 +3103,9 @@ cmd_server() {
 	status)
 		cmd_server_status "$@"
 		;;
+	reconfig)
+		cmd_server_reconfig "$@"
+		;;
 	*)
 		log_fatal "Unknown server subcommand: $subcmd. See '$SCRIPT_NAME server --help' for usage."
 		;;
@@ -3019,7 +3116,7 @@ cmd_interactive() {
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 		-h | --help)
-			echo "Launch interactive menu for WireGuard management"
+			echo "Launch interactive menu for ${PROJECT_NAME} management"
 			echo ""
 			echo "Usage: $SCRIPT_NAME interactive"
 			exit 0
